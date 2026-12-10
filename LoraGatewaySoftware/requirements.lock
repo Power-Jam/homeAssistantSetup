@@ -1,0 +1,4 @@
+# Hardware-only sources, compiled for the target architecture with PYPI=1.
+# PyPI source hashes verified 2026-12-03. Mock/runtime has no third-party deps.
+lgpio==0.2.2.0 --hash=sha256:11372e653b200f76a0b3ef8a23a0735c85ec678a9f8550b9893151ed0f863fff
+spidev==3.8 --hash=sha256:2bc02fb8c6312d519ebf1f4331067427c0921d3f77b8bcaf05189a2e8b8382c0

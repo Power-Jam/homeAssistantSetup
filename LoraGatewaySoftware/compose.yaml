@@ -1,0 +1,32 @@
+services:
+  gateway:
+    image: pi5-lora-gateway:mock
+    build:
+      context: .
+      target: mock
+    env_file: .env
+    environment:
+      RADIO_MODE: mock
+      FORWARDING_ENABLED: "false"
+      TX_ENABLED: "false"
+    init: true
+    restart: unless-stopped
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /run/lora-gateway:rw,nosuid,nodev,noexec,size=8m,mode=0700,uid=10001,gid=10001
+      - /tmp:rw,nosuid,nodev,noexec,size=8m,mode=1777
+    volumes:
+      - duty-state:/var/lib/lora-gateway
+    stop_grace_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"
+
+volumes:
+  duty-state:

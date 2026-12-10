@@ -1,0 +1,19 @@
+# Generate .env.hardware with scripts/host-preflight.sh --write-env first.
+# Use both --env-file .env and --env-file .env.hardware (see scripts/gateway.sh).
+services:
+  gateway:
+    image: pi5-lora-gateway:hardware
+    build:
+      target: hardware
+    environment:
+      RADIO_MODE: sx1276
+      FORWARDING_ENABLED: "${FORWARDING_ENABLED:-false}"
+      TX_ENABLED: "${TX_ENABLED:-false}"
+      GPIO_CHIP: "${GPIO_CHIP:?Generate .env.hardware with host-preflight.sh --write-env}"
+      SPI_DEVICE: "${SPI_DEVICE:-/dev/spidev0.0}"
+    devices:
+      - "${SPI_DEVICE:-/dev/spidev0.0}:${SPI_DEVICE:-/dev/spidev0.0}:rw"
+      - "${GPIO_CHIP_PATH:?Generate .env.hardware}:${GPIO_CHIP_PATH:?Generate .env.hardware}:rw"
+    group_add:
+      - "${SPI_GID:?Generate .env.hardware}"
+      - "${GPIO_GID:?Generate .env.hardware}"

@@ -1,0 +1,38 @@
+# Offline RF simulation on an isolated Docker network. No published ports.
+services:
+  gateway:
+    environment:
+      RADIO_MODE: mock
+      FORWARDING_ENABLED: "true"
+      GATEWAY_EUI: B827EBFFFE123456
+      SERVER_HOST: udp-test
+      SERVER_PORT_UP: "1700"
+      SERVER_PORT_DOWN: "1700"
+      MOCK_INTERVAL_S: "1"
+      TX_ENABLED: "false"
+    depends_on:
+      - udp-test
+    networks: [lab]
+  udp-test:
+    image: pi5-lora-gateway:test
+    build:
+      context: .
+      target: test
+    entrypoint: [python, /opt/tests/fake_udp_server.py]
+    command: [--host, 0.0.0.0, --port, "1700"]
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    init: true
+    healthcheck:
+      disable: true
+    networks: [lab]
+    logging:
+      driver: json-file
+      options:
+        max-size: "2m"
+        max-file: "2"
+networks:
+  lab:
+    internal: true
