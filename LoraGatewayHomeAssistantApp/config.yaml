@@ -1,0 +1,38 @@
+name: LoRa Gateway
+version: "1.1.2"
+slug: lora_gateway
+description: Single-channel LoRaWAN gateway (Adafruit RFM9x on SPI) forwarding to The Things Network
+arch:
+  - aarch64
+startup: services
+boot: auto
+# Same as "privileged: true" in the old compose.yml: the radio needs SPI + GPIO
+full_access: true
+gpio: true
+# needed even with full_access (HA warns it is redundant, but without it SPI is "not permitted")
+devices:
+  - /dev/spidev0.0
+  - /dev/gpiochip0
+# dashboard as a panel in the Home Assistant sidebar
+ingress: true
+ingress_port: 8080
+panel_icon: mdi:radio-tower
+panel_title: LoRa Gateway
+ports:
+  8080/tcp: 8080
+ports_description:
+  8080/tcp: Packet viewer (web page)
+options:
+  gateway_eui: "0000000000000000"   # vul je eigen Gateway EUI in (tabblad Configuratie)
+  ttn_server: "eu1.cloud.thethings.network"
+  freqs: "868.3"
+  sfs: "7"
+  tx_offset_us: -3000
+  deveuis: ""   # DevEUI(s) van je eigen apparaten, komma-gescheiden; leeg = alles doorsturen
+schema:
+  gateway_eui: match(^[0-9A-Fa-f]{16}$)
+  ttn_server: str
+  freqs: str
+  sfs: str
+  tx_offset_us: int
+  deveuis: str?
