@@ -1,6 +1,7 @@
 # Home Assistant setup
 
 - [LoRa-gatewaysoftware en installatiehandleiding](LoraGatewaySoftware/README.md)
+- [LoRa-gateway als Home Assistant-app (single-channel, RFM9x op Pi 5)](LoraGatewayHomeAssistantApp/README.md)
 
 ## Lokale configuratie
 

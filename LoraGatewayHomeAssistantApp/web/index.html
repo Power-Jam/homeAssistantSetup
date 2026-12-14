@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LoRa Mission Control</title>
+<style>
+  :root {
+    --bg: #0b1020; --panel: #131a2e; --line: #243052; --text: #e8ecf8; --muted: #8b96b8;
+    --up: #3ee0b0; --down: #ffb547; --join: #b48cff; --bad: #ff5d6c; --net: #5cb8ff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font: 15px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--text);
+    background:
+      radial-gradient(1px 1px at 12% 18%, #fff8 50%, transparent 51%),
+      radial-gradient(1px 1px at 68% 9%, #fff6 50%, transparent 51%),
+      radial-gradient(1.5px 1.5px at 85% 32%, #fff5 50%, transparent 51%),
+      radial-gradient(1px 1px at 35% 6%, #fff7 50%, transparent 51%),
+      radial-gradient(1px 1px at 52% 27%, #fff4 50%, transparent 51%),
+      radial-gradient(ellipse at 50% -20%, #1d2a55 0%, var(--bg) 60%) fixed;
+    background-color: var(--bg);
+    min-height: 100vh;
+  }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 22px 18px 40px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  h1 { margin: 0; font-size: 24px; letter-spacing: .3px; }
+  h1 small { display: block; font-size: 13px; font-weight: 400; color: var(--muted); letter-spacing: 0; }
+  .pill { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 99px;
+          background: var(--panel); border: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+  .pill a { color: var(--net); text-decoration: none; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+  .dot.on { background: var(--up); animation: beat 2s infinite; }
+  .dot.off { background: var(--bad); }
+  @keyframes beat { 0% { box-shadow: 0 0 0 0 #3ee0b088; } 70% { box-shadow: 0 0 0 9px #3ee0b000; } 100% { box-shadow: 0 0 0 0 #3ee0b000; } }
+
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 16px; }
+  .scene { margin-top: 18px; padding: 6px 6px 0; overflow: hidden; }
+  .scene svg { display: block; width: 100%; height: auto; }
+  .ticker { padding: 10px 14px 14px; font-size: 16px; min-height: 48px; }
+  .ticker .t { color: var(--muted); font-size: 13px; margin-right: 8px; }
+
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-top: 12px; }
+  .tile .k { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .8px; }
+  .tile .v { font-size: 28px; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .tile .s { color: var(--muted); font-size: 13px; margin-top: 2px; }
+  .bars { display: inline-flex; gap: 4px; align-items: flex-end; height: 26px; margin-right: 8px; vertical-align: -3px; }
+  .bars i { width: 7px; border-radius: 2px; background: var(--line); }
+  .bars i.lit { background: var(--up); }
+
+  .warn { display: none; margin-top: 12px; border-color: #6b4a1a; background: #2a2010; color: #ffd79a; }
+  .warn.show { display: block; }
+
+  .grid2 { display: grid; grid-template-columns: 1.1fr 1fr; gap: 12px; margin-top: 12px; }
+  @media (max-width: 820px) { .grid2 { grid-template-columns: 1fr; } }
+  h2 { margin: 0 0 10px; font-size: 15px; color: var(--muted); font-weight: 600; }
+  .chart svg { width: 100%; height: auto; display: block; }
+  .legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 6px; flex-wrap: wrap; }
+  .legend b { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; }
+
+  .feed { scrollbar-color: #243052 transparent; list-style: none; margin: 0; padding: 0; max-height: 360px; overflow: auto; }
+  .feed li { display: grid; grid-template-columns: 28px 1fr; gap: 8px; padding: 8px 2px; border-bottom: 1px solid var(--line); }
+  .feed li:last-child { border-bottom: 0; }
+  .feed .ic { font-size: 18px; line-height: 22px; text-align: center; }
+  .feed .msg { font-size: 14px; }
+  .feed .meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .feed li.fresh { animation: flash 1.6s ease-out; }
+  @keyframes flash { from { background: #3ee0b022; } to { background: transparent; } }
+  .empty { color: var(--muted); padding: 20px 0; text-align: center; display: block !important; }
+
+  /* scene bits */
+  .lbl { fill: var(--text); font: 600 14px system-ui, sans-serif; text-anchor: middle; }
+  .sublbl { fill: var(--muted); font: 12px system-ui, sans-serif; text-anchor: middle; }
+  .wire { fill: none; stroke-width: 2; }
+  .glow-up { animation: glowup .9s ease-out; }
+  @keyframes glowup { 0% { filter: drop-shadow(0 0 0 #3ee0b0); } 30% { filter: drop-shadow(0 0 14px #3ee0b0); } 100% { filter: drop-shadow(0 0 0 #3ee0b0); } }
+  @media (prefers-reduced-motion: reduce) { .dot.on, .feed li.fresh, .glow-up { animation: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>📡 LoRa Mission Control<small>SCB-5000 → Raspberry Pi gateway → The Things Network · live</small></h1>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <span class="pill"><span id="liveDot" class="dot"></span><span id="liveTxt">connecting…</span></span>
+      <span class="pill"><a href="packets.html">raw packet table →</a></span>
+    </div>
+  </header>
+
+  <!-- the route a packet takes -->
+  <div class="card scene">
+    <svg viewBox="0 0 900 270" role="img" aria-label="Device, gateway and TTN with animated packets">
+      <defs>
+        <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+          <feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+        </filter>
+        <linearGradient id="cloudG" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#2b3c74"/><stop offset="1" stop-color="#1a2550"/></linearGradient>
+      </defs>
+
+      <path id="radioPath" class="wire" d="M 150 150 Q 300 30 448 88" stroke="#3ee0b055" stroke-dasharray="3 8"/>
+      <path id="netPath" class="wire" d="M 478 170 C 590 170 640 128 735 128" stroke="#5cb8ff55" stroke-dasharray="10 6"/>
+      <text x="290" y="58" class="sublbl">radio · 868.3 MHz</text>
+      <text x="610" y="185" class="sublbl">internet · UDP</text>
+
+      <!-- SCB-5000 (suitcase) -->
+      <g id="device" transform="translate(110 175)">
+        <rect x="-26" y="-46" width="52" height="12" rx="6" fill="none" stroke="#7f8bb3" stroke-width="5"/>
+        <rect x="-50" y="-36" width="100" height="66" rx="10" fill="#2d3a63" stroke="#7f8bb3" stroke-width="2"/>
+        <rect x="-50" y="-8" width="100" height="5" fill="#7f8bb3" opacity=".5"/>
+        <circle cx="30" cy="-22" r="5" id="devLed" fill="#3ee0b0" opacity=".25"/>
+        <text y="52" class="lbl">SCB-5000</text>
+        <text y="68" class="sublbl">sensor suitcase</text>
+      </g>
+
+      <!-- Raspberry Pi gateway -->
+      <g id="gateway" transform="translate(462 175)">
+        <line x1="-14" y1="-36" x2="-14" y2="-84" stroke="#c9d1ea" stroke-width="3"/>
+        <circle cx="-14" cy="-87" r="6" id="antTip" fill="#c9d1ea"/>
+        <rect x="-46" y="-36" width="92" height="62" rx="8" fill="#1f6b46" stroke="#3ee0b0" stroke-width="1.5"/>
+        <rect x="-30" y="-22" width="26" height="22" rx="3" fill="#0f2a1d"/>
+        <rect x="6" y="-24" width="30" height="12" rx="2" fill="#c9d1ea" opacity=".75"/>
+        <rect x="6" y="-6" width="30" height="12" rx="2" fill="#c9d1ea" opacity=".75"/>
+        <g fill="#e8c46a">
+          <circle cx="-38" cy="18" r="2"/><circle cx="-31" cy="18" r="2"/><circle cx="-24" cy="18" r="2"/>
+          <circle cx="-17" cy="18" r="2"/><circle cx="-10" cy="18" r="2"/><circle cx="-3" cy="18" r="2"/>
+        </g>
+        <text y="52" class="lbl">Gateway</text>
+        <text y="68" class="sublbl">Raspberry Pi 5 + RFM9x</text>
+      </g>
+
+      <!-- TTN cloud -->
+      <g id="cloud" transform="translate(790 130)">
+        <g fill="url(#cloudG)" stroke="#5cb8ff" stroke-width="1.5">
+          <circle cx="-30" cy="4" r="26"/><circle cx="4" cy="-12" r="34"/><circle cx="40" cy="6" r="24"/>
+          <rect x="-56" y="4" width="120" height="28" rx="14"/>
+        </g>
+        <rect x="-54" y="0" width="116" height="30" rx="13" fill="#1d2a58"/>
+        <text y="21" class="lbl" style="font-size:15px">TTN</text>
+        <text y="70" class="lbl">The Things Network</text>
+        <text y="86" class="sublbl">eu1 · decrypts the data</text>
+      </g>
+
+      <g id="fx"></g>
+    </svg>
+    <div class="ticker" id="ticker"><span class="t">—</span>Waiting for the first packet…</div>
+  </div>
+
+  <div class="card warn" id="warn"></div>
+
+  <div class="tiles">
+    <div class="card tile"><div class="k">Last heard from SCB-5000</div><div class="v" id="lastHeard">—</div><div class="s" id="lastHeardS">no uplink yet</div></div>
+    <div class="card tile"><div class="k">Signal</div><div class="v"><span class="bars" id="bars"><i style="height:7px"></i><i style="height:12px"></i><i style="height:18px"></i><i style="height:25px"></i></span><span id="rssi">—</span></div><div class="s" id="sigS">RSSI / SNR of the last uplink</div></div>
+    <div class="card tile"><div class="k">Packets ↑ up / ↓ down</div><div class="v"><span style="color:var(--up)" id="nUp">0</span> / <span style="color:var(--down)" id="nDown">0</span></div><div class="s" id="nS">in the last 200 events</div></div>
+    <div class="card tile"><div class="k">Downlink aim</div><div class="v" id="aim">—</div><div class="s" id="aimS">how close to the exact moment the gateway transmits</div></div>
+  </div>
+
+  <div class="grid2">
+    <div class="card chart">
+      <h2>Signal strength of each uplink (RSSI, dBm)</h2>
+      <svg id="chart" viewBox="0 0 560 240"></svg>
+      <div class="legend"><span><b style="background:var(--up)"></b>data</span><span><b style="background:var(--join)"></b>join request</span><span><b style="background:var(--bad)"></b>broken packet</span></div>
+    </div>
+    <div class="card">
+      <h2>What happened</h2>
+      <ul class="feed" id="feed"><li class="empty">Nothing yet. The gateway is listening…</li></ul>
+    </div>
+  </div>
+</div>
+
+<script>
+// ---------- names shown for devices (edit here) ----------
+const NAMES = {};  // optioneel: { "<DevEUI>": "naam van je apparaat" }
+const DEFAULT_NAME = "SCB-5000";   // data uplinks are already filtered to our device by the gateway
+
+const $ = id => document.getElementById(id);
+const esc = v => (v === undefined || v === null) ? "" : String(v).replace(/[&<>"]/g,
+  c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const SVGNS = "http://www.w3.org/2000/svg";
+
+// "2026-12-08 12:42:54 SAST" -> Date (SAST = UTC+2)
+const when = p => new Date(p.time.replace(" SAST", "").replace(" ", "T") + "+02:00");
+const key = p => p.time + "|" + p.dir + "|" + (p.raw || p.status);
+const nameOf = p => NAMES[p.deveui] || DEFAULT_NAME;
+const bad = p => !(p.status.startsWith("forwarded") || p.status.startsWith("sent"));
+const lateMs = p => { const m = /sent \(([\d.]+) ms/.exec(p.status); return m ? parseFloat(m[1]) : null; };
+
+function ago(ms) {
+  const s = Math.max(0, Math.round(ms / 1000));
+  if (s < 60) return s + " s ago";
+  const m = Math.floor(s / 60);
+  if (m < 60) return m + " min ago";
+  const h = Math.floor(m / 60);
+  if (h < 48) return h + " h " + (m % 60) + " min ago";
+  return Math.floor(h / 24) + " days ago";
+}
+
+function quality(rssi) {           // LoRa SF7 hears down to about -123 dBm
+  if (rssi === undefined) return [0, "—"];
+  if (rssi > -90) return [4, "excellent"];
+  if (rssi > -105) return [3, "good"];
+  if (rssi > -115) return [2, "fair"];
+  if (rssi > -121) return [1, "weak"];
+  return [0, "barely there"];
+}
+
+// friendly sentence + icon for each event
+function story(p) {
+  const n = esc(nameOf(p)), t = p.type || "";
+  if (p.dir === "up") {
+    if (p.status.startsWith("CRC")) return ["💥", "A packet arrived scrambled. Static or interference got in the way, so it was dropped."];
+    if (p.status.startsWith("missed")) return ["🫥", "Caught only the tail end of a packet, too late to read it."];
+    if (t === "JoinRequest") return ["🚪", `<b>${n}</b> knocks on the door: “can I join the network?”` + (p.devnonce !== undefined ? ` <span style="color:var(--muted)">(try #${esc(p.devnonce)})</span>` : "")];
+    if (t === "ConfDataUp") return ["📨", `<b>${n}</b> sends data and asks for a receipt` + (p.fcnt !== undefined ? ` · message #${esc(p.fcnt)}` : "")];
+    if (t.includes("DataUp")) return ["📦", `<b>${n}</b> reports in` + (p.fcnt !== undefined ? ` · message #${esc(p.fcnt)}` : "") + (p.fport !== undefined ? ` on port ${esc(p.fport)}` : "")];
+    return ["📶", `Heard a ${esc(t || "packet")}`];
+  }
+  if (p.status.startsWith("TOO LATE")) return ["🐢", "TTN's reply came in too late to send in time. Dropped."];
+  if (p.status.startsWith("missed")) return ["🙈", "A reply from TTN was missed and not sent."];
+  const late = lateMs(p);
+  const aim = late === null ? "" : (late < 1 ? " 🎯 right on time" : ` · ${late.toFixed(1)} ms late`);
+  if (t === "JoinAccept") return ["🎉", `TTN says <b>“welcome!”</b> Join accept beamed to ${esc(DEFAULT_NAME)}${aim}`];
+  if (t.includes("DataDown")) return ["📬", `TTN sends a message back to ${esc(DEFAULT_NAME)}${aim}`];
+  return ["⬇️", `Sent a ${esc(t || "downlink")}${aim}`];
+}
+
+function meta(p) {
+  const bits = [p.time.slice(11, 19)];
+  if (p.freq) bits.push(p.freq + " MHz");
+  if (p.sf) bits.push("SF" + p.sf);
+  if (p.rssi !== undefined) bits.push(p.rssi + " dBm");
+  if (p.snr !== undefined) bits.push("SNR " + p.snr);
+  if (p.size) bits.push(p.size + " bytes");
+  return bits.join(" · ");
+}
+
+// ---------- scene animation ----------
+const fx = $("fx");
+function anim(ms, frame, end) {
+  const t0 = performance.now();
+  (function step(t) {
+    const k = Math.min(1, (t - t0) / ms);
+    frame(k);
+    k < 1 ? requestAnimationFrame(step) : end();
+  })(t0);
+}
+
+function ripple(x, y, color) {
+  if (reduceMotion) return;
+  const c = document.createElementNS(SVGNS, "circle");
+  c.setAttribute("cx", x); c.setAttribute("cy", y); c.setAttribute("fill", "none");
+  c.setAttribute("stroke", color); c.setAttribute("stroke-width", "2");
+  fx.appendChild(c);
+  anim(900, k => { c.setAttribute("r", 6 + k * 40); c.setAttribute("opacity", 1 - k); }, () => c.remove());
+}
+
+function fly(pathId, reverse, color, ms) {
+  return new Promise(done => {
+    if (reduceMotion) return done();
+    const path = $(pathId), len = path.getTotalLength();
+    const dot = document.createElementNS(SVGNS, "circle");
+    dot.setAttribute("r", 7); dot.setAttribute("fill", color); dot.setAttribute("filter", "url(#glow)");
+    fx.appendChild(dot);
+    anim(ms, k => {
+      const e = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;   // ease in-out
+      const pt = path.getPointAtLength((reverse ? 1 - e : e) * len);
+      dot.setAttribute("cx", pt.x); dot.setAttribute("cy", pt.y);
+    }, () => { dot.remove(); done(); });
+  });
+}
+
+function fizzle(x, y) {
+  if (reduceMotion) return;
+  const t = document.createElementNS(SVGNS, "text");
+  t.setAttribute("x", x); t.setAttribute("y", y); t.setAttribute("text-anchor", "middle");
+  t.setAttribute("fill", "#ff5d6c"); t.setAttribute("font-size", "26"); t.setAttribute("font-weight", "700");
+  t.textContent = "✗"; fx.appendChild(t);
+  anim(1200, k => { t.setAttribute("y", y - k * 30); t.setAttribute("opacity", 1 - k); }, () => t.remove());
+}
+
+function blink(id, color) {
+  const el = $(id);
+  el.style.fill = color; el.style.opacity = 1;
+  setTimeout(() => { el.style.fill = ""; el.style.opacity = ""; }, 700);
+}
+
+function glowGateway() {
+  const g = $("gateway");
+  g.classList.remove("glow-up"); void g.getBBox(); g.classList.add("glow-up");
+}
+
+let queue = Promise.resolve();
+function animate(p) {
+  queue = queue.then(async () => {
+    const isJoin = (p.type || "").startsWith("Join");
+    if (p.dir === "up") {
+      const col = bad(p) ? "#ff5d6c" : (isJoin ? "#b48cff" : "#3ee0b0");
+      blink("devLed", col); ripple(110, 140, col);
+      await fly("radioPath", false, col, 1100);
+      ripple(448, 88, col); blink("antTip", col);
+      if (bad(p)) { fizzle(448, 70); return; }
+      glowGateway();
+      await fly("netPath", false, "#5cb8ff", 900);
+      ripple(760, 128, "#5cb8ff");
+    } else {
+      const col = bad(p) ? "#ff5d6c" : "#ffb547";
+      await fly("netPath", true, "#5cb8ff", 900);
+      blink("antTip", col);
+      if (bad(p)) { fizzle(448, 70); return; }
+      ripple(448, 88, col);
+      await fly("radioPath", true, col, 1100);
+      ripple(110, 140, col); blink("devLed", col);
+    }
+  }).catch(() => {});
+}
+
+// ---------- tiles, chart, feed ----------
+let packets = [];
+const seen = new Set();
+
+function renderTiles() {
+  const ups = packets.filter(p => p.dir === "up");
+  const downs = packets.filter(p => p.dir === "down");
+  $("nUp").textContent = ups.length; $("nDown").textContent = downs.length;
+  const okUp = ups.filter(p => !bad(p)).length;
+  $("nS").textContent = `${okUp} forwarded to TTN · ${ups.length - okUp} broken`;
+
+  const last = ups.find(p => !bad(p) && p.rssi !== undefined);
+  if (last) {
+    const [lvl, word] = quality(last.rssi);
+    [...$("bars").children].forEach((b, i) => b.classList.toggle("lit", i < lvl));
+    $("rssi").textContent = last.rssi + " dBm";
+    $("sigS").textContent = `${word} · SNR ${last.snr} dB · ${last.freq} MHz SF${last.sf}`;
+  }
+
+  const sent = downs.map(lateMs).filter(v => v !== null);
+  if (sent.length) {
+    const avg = sent.reduce((a, b) => a + b, 0) / sent.length;
+    const hits = sent.filter(v => v < 1).length;
+    const worst = Math.max(...sent);
+    $("aim").textContent = (hits === sent.length ? "🎯 " : "") + `${hits} / ${sent.length} on time`;
+    $("aimS").textContent = hits === sent.length ? "every reply left exactly on the dot"
+      : `the others were up to ${worst.toFixed(1)} ms late (average ${avg.toFixed(1)} ms)`;
+  }
+
+  // device keeps re-joining? (several join requests and no data since)
+  const firstData = ups.findIndex(p => (p.type || "").includes("DataUp") && !bad(p));
+  const joins = ups.slice(0, firstData === -1 ? ups.length : firstData).filter(p => p.type === "JoinRequest");
+  const w = $("warn");
+  if (joins.length >= 3) {
+    w.innerHTML = `🔁 <b>${esc(DEFAULT_NAME)} has asked to join ${joins.length} times in a row</b> without sending data afterwards.
+      The gateway is sending the “welcome” replies, but the device doesn't seem to get them, or its join keys don't match the TTN application.`;
+    w.classList.add("show");
+  } else w.classList.remove("show");
+}
+
+function tick() {               // keeps "x s ago" current
+  const last = packets.find(p => p.dir === "up" && !bad(p));
+  if (!last) return;
+  const d = Date.now() - when(last);
+  $("lastHeard").textContent = ago(d);
+  $("lastHeardS").textContent = (last.type || "") + " at " + last.time.slice(11, 19) +
+    (d > 15 * 60e3 ? " · 😴 quiet for a while" : "");
+}
+
+function renderChart() {
+  const pts = packets.filter(p => p.dir === "up" && p.rssi !== undefined).slice(0, 40).reverse();
+  const W = 560, H = 240, L = 44, R = 78, T = 10, B = 26, lo = -125, hi = -50;
+  const y = v => T + (hi - Math.max(lo, Math.min(hi, v))) / (hi - lo) * (H - T - B);
+  const x = i => L + (pts.length < 2 ? (W - L - R) / 2 : i * (W - L - R) / (pts.length - 1));
+  let s = "";
+  for (const [v, word] of [[-60, ""], [-90, "excellent"], [-105, "good"], [-115, "fair"], [-122, "weak"]]) {
+    s += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#243052" stroke-dasharray="3 5"/>`;
+    s += `<text x="${L - 6}" y="${y(v) + 4}" fill="#8b96b8" font-size="11" text-anchor="end">${v}</text>`;
+    if (word) s += `<text x="${W - R + 8}" y="${y(v) + 4}" fill="#6f7aa3" font-size="11">${word} ↑</text>`;
+  }
+  if (!pts.length) s += `<text x="${W / 2}" y="${H / 2}" fill="#8b96b8" text-anchor="middle">no uplinks yet</text>`;
+  else {
+    s += `<polyline fill="none" stroke="#3ee0b066" stroke-width="2" points="${pts.map((p, i) => x(i) + "," + y(p.rssi)).join(" ")}"/>`;
+    pts.forEach((p, i) => {
+      const col = bad(p) ? "#ff5d6c" : (p.type === "JoinRequest" ? "#b48cff" : "#3ee0b0");
+      s += `<circle cx="${x(i)}" cy="${y(p.rssi)}" r="4.5" fill="${col}"><title>${esc(p.time.slice(11, 19))} · ${esc(p.type || p.status)} · ${p.rssi} dBm · SNR ${p.snr}</title></circle>`;
+    });
+    s += `<text x="${L}" y="${H - 6}" fill="#8b96b8" font-size="11">${esc(pts[0].time.slice(11, 16))}</text>`;
+    s += `<text x="${W - R}" y="${H - 6}" fill="#8b96b8" font-size="11" text-anchor="end">${esc(pts[pts.length - 1].time.slice(11, 16))}</text>`;
+  }
+  $("chart").innerHTML = s;
+}
+
+function renderFeed(fresh) {
+  $("feed").innerHTML = packets.length ? packets.slice(0, 60).map(p => {
+    const [ic, msg] = story(p);
+    return `<li class="${fresh.has(key(p)) ? "fresh" : ""}"><span class="ic">${ic}</span>
+      <div><div class="msg">${msg}</div><div class="meta">${esc(meta(p))}</div></div></li>`;
+  }).join("") : '<li class="empty">Nothing yet. The gateway is listening…</li>';
+}
+
+function setTicker(p) {
+  const [ic, msg] = story(p);
+  $("ticker").innerHTML = `<span class="t">${esc(p.time.slice(11, 19))}</span>${ic} ${msg}`;
+}
+
+// ---------- polling (same file the old viewer used) ----------
+let lastMod = "", first = true;
+async function load() {
+  if (document.hidden) return;
+  try {
+    const r = await fetch("packets.json", {cache: "no-cache"});
+    if (!r.ok) throw new Error(r.status);
+    $("liveDot").className = "dot on"; $("liveTxt").textContent = "gateway online";
+    const mod = (r.headers.get("Last-Modified") || "") + (r.headers.get("Content-Length") || "");
+    if (mod && mod === lastMod) return;
+    lastMod = mod;
+    packets = await r.json();
+  } catch (e) {
+    $("liveDot").className = "dot " + (packets.length ? "off" : "");
+    $("liveTxt").textContent = packets.length ? "gateway not answering" : "waiting for the first packet";
+    return;
+  }
+  const fresh = new Set();
+  const newOnes = packets.filter(p => !seen.has(key(p)));
+  newOnes.forEach(p => { seen.add(key(p)); fresh.add(key(p)); });
+  // first load: replay only the newest event; later: animate every new one, oldest first
+  (first ? newOnes.slice(0, 1) : newOnes.slice(0, 6).reverse()).forEach(animate);
+  if (packets.length) setTicker(packets[0]);
+  renderTiles(); renderChart(); renderFeed(first ? new Set() : fresh); tick();
+  first = false;
+}
+load();
+setInterval(load, 2000);
+setInterval(tick, 1000);
+document.addEventListener("visibilitychange", load);
+</script>
+</body>
+</html>

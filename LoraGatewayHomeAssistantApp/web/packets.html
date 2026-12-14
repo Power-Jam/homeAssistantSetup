@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>LoRa gateway – packets</title>
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 20px; background: #f6f7f9; color: #222; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .sub { color: #666; margin-bottom: 14px; }
+  table { border-collapse: collapse; width: 100%; background: #fff; }
+  th, td { padding: 6px 8px; border-bottom: 1px solid #e3e5e8; text-align: left; white-space: nowrap; }
+  th { background: #eceef1; position: sticky; top: 0; }
+  td.raw { font-family: ui-monospace, monospace; font-size: 12px; white-space: normal; word-break: break-all; color: #555; }
+  tr.ok td.status { color: #137333; font-weight: 600; }
+  tr.down td.status { color: #1a5fb4; font-weight: 600; }
+  tr.bad td.status { color: #b3261e; font-weight: 600; }
+  .dir { font-weight: 700; }
+</style>
+</head>
+<body>
+<h1>LoRa gateway – received &amp; sent packets <a href="./" style="font-size:14px;font-weight:400;margin-left:10px">← dashboard</a></h1>
+<div class="sub">Refreshes every 2 s. Newest on top. Payload is encrypted; the decoded temperature is shown in TTN.
+  <span id="age"></span></div>
+<table>
+  <thead><tr>
+    <th>Time</th><th>Dir</th><th>Status</th><th>Type</th><th>Device</th><th>FCnt</th>
+    <th>Freq</th><th>SF</th><th>RSSI</th><th>SNR</th><th>Bytes</th><th>Raw (hex)</th>
+  </tr></thead>
+  <tbody id="rows"><tr><td colspan="12">waiting for packets…</td></tr></tbody>
+</table>
+<script>
+const esc = v => (v === undefined || v === null) ? "" : String(v).replace(/[&<>"]/g,
+  c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+let lastMod = "";
+async function load() {
+  if (document.hidden) return;                       // tab not visible: don't poll
+  try {
+    const r = await fetch("packets.json", {cache: "no-cache"});   // 304 if unchanged
+    if (!r.ok) throw new Error(r.status);
+    const mod = (r.headers.get("Last-Modified") || "") + (r.headers.get("Content-Length") || "");
+    document.getElementById("age").textContent = "Last update " + new Date().toLocaleTimeString();
+    if (mod && mod === lastMod) return;                // nothing new: skip re-render
+    lastMod = mod;
+    const pk = await r.json();
+    document.getElementById("rows").innerHTML = pk.length ? pk.map(p => {
+      const cls = p.dir === "down" ? "down" : (p.status.startsWith("forwarded") ? "ok" : "bad");
+      const dev = p.deveui ? "DevEUI " + p.deveui : (p.devaddr ? "DevAddr " + p.devaddr : "");
+      return `<tr class="${cls}"><td>${esc(p.time)}</td>
+        <td class="dir">${p.dir === "down" ? "↓ down" : "↑ up"}</td>
+        <td class="status">${esc(p.status)}</td><td>${esc(p.type)}</td><td>${esc(dev)}</td>
+        <td>${esc(p.fcnt)}</td><td>${esc(p.freq)}</td><td>${p.sf ? "SF" + esc(p.sf) : ""}</td>
+        <td>${esc(p.rssi)}</td><td>${esc(p.snr)}</td><td>${esc(p.size)}</td>
+        <td class="raw">${esc(p.raw)}</td></tr>`;
+    }).join("") : '<tr><td colspan="12">no packets yet</td></tr>';
+  } catch (e) {
+    document.getElementById("age").textContent = "(no data yet – waiting for the first packet)";
+  }
+}
+load(); setInterval(load, 2000); document.addEventListener("visibilitychange", load);
+</script>
+</body>
+</html>
