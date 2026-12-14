@@ -7,7 +7,8 @@ eval "$(python3 -c '
 import json, shlex
 o = json.load(open("/data/options.json"))
 m = {"GATEWAY_EUI": "gateway_eui", "TTN_SERVER": "ttn_server", "FREQS": "freqs",
-     "SFS": "sfs", "TX_OFFSET_US": "tx_offset_us", "DEVEUIS": "deveuis"}
+     "SFS": "sfs", "TX_OFFSET_US": "tx_offset_us", "DEVEUIS": "deveuis",
+     "TX_POWER_MAX": "tx_power_max"}
 for env, key in m.items():
     print("export %s=%s" % (env, shlex.quote(str(o.get(key) or ""))))
 ')"
@@ -24,7 +25,7 @@ mkdir -p "$WEB_DIR"
 cp /app/web-template/*.html "$WEB_DIR/"
 [ -f "$STATE_FILE" ] || cp /app/devaddrs.seed.json "$STATE_FILE"
 
-echo "LoRa gateway: EUI $GATEWAY_EUI -> $TTN_SERVER, $FREQS MHz SF$SFS, devices: ${DEVEUIS:-all}"
+echo "LoRa gateway: EUI $GATEWAY_EUI -> $TTN_SERVER, $FREQS MHz SF$SFS, max ${TX_POWER_MAX:-10} dBm, devices: ${DEVEUIS:-all}"
 
 # packet viewer / dashboard (was the "viewer" service): http://<pi-ip>:8080 and the HA sidebar
 python3 -m http.server 8080 --directory "$WEB_DIR" > /dev/null 2>&1 &

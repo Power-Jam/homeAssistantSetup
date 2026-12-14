@@ -1,6 +1,6 @@
 """
 Single-channel LoRaWAN packet forwarder for an Adafruit RFM9x on a Raspberry Pi 5.
-Speaks the Semtech UDP protocol to The Things Network.
+Speaks the Semtech UDP protocol to the network server (ChirpStack).
 
 - Uplink:   scans the configured channels/SFs with CAD (Channel Activity Detection), receives the
             packet on whichever one is active and forwards it to TTN (PUSH_DATA).
@@ -9,6 +9,9 @@ Speaks the Semtech UDP protocol to The Things Network.
 - Filter:   only our own device(s) are forwarded (DEVEUIS). Join requests carry the DevEUI;
             data uplinks only carry the DevAddr, which is learned from the first data uplink
             after a join-accept we sent and kept in STATE_FILE across restarts.
+- Legal limits: every downlink is checked against the 1 % duty cycle of its sub-band (rolling hour,
+            kept in /data/airtime.json) and refused with DUTY_CYCLE_OVERFLOW if it would go over; the
+            transmit power is capped at TX_POWER_MAX. Status for the dashboard: web/status.json.
 - Efficiency: the radio's DIO0 pin (GPIO5) raises an interrupt on CadDone / RxDone / TxDone, so
             the process sleeps instead of busy-polling SPI. Falls back to polling if DIO0 is silent.
 """
@@ -23,12 +26,27 @@ PORT = int(os.getenv("TTN_PORT", "1700"))
 GW_EUI = bytes.fromhex(os.environ["GATEWAY_EUI"])
 FREQS = [float(f) for f in os.getenv("FREQS", "868.3").split(",")]             # MHz
 SFS = [int(s) for s in os.getenv("SFS", "7").split(",")]
-TX_POWER_MAX = int(os.getenv("TX_POWER_MAX", "20"))     # dBm
+TX_POWER_MAX = int(os.getenv("TX_POWER_MAX") or "10")     # dBm, radio output (antenna gain comes on top)
 TX_OFFSET_US = int(os.getenv("TX_OFFSET_US", "0"))      # fine-tune downlink timing if needed
 DEVEUIS = {e.strip().upper() for e in os.getenv("DEVEUIS", "").split(",") if e.strip()}  # empty = all
 DIO0_GPIO = int(os.getenv("DIO0_GPIO", "5"))
 STATE_FILE = os.getenv("STATE_FILE", "/app/state/devaddrs.json")
 WEB_DIR = os.getenv("WEB_DIR", "/app/web")
+# Share of the legal duty-cycle budget the gateway may use (0.9 = stay 10 % below the limit).
+DUTY_CYCLE_USE = float(os.getenv("DUTY_CYCLE_USE", "0.9"))
+AIRTIME_FILE = os.path.join(os.path.dirname(STATE_FILE), "airtime.json")
+
+# ---------- legal limits: South Africa (ICASA Annexure B) = ERC Rec 70-03 / EN 300 220 ----------
+# (from MHz, to MHz, duty cycle, max power in dBm EIRP). Duty cycle = share of any hour the
+# transmitter may be on, per sub-band. 25 mW ERP = 14 dBm ERP ~ 16 dBm EIRP.
+SUBBANDS = [
+    (863.0, 865.0, 0.001, 16),
+    (865.0, 868.0, 0.01, 16),
+    (868.0, 868.6, 0.01, 16),     # 868.1 / 868.3 / 868.5: our channel, 36 s per hour
+    (868.7, 869.2, 0.001, 16),
+    (869.4, 869.65, 0.10, 29),    # 869.525 (classic RX2): 500 mW ERP, 360 s per hour
+    (869.7, 870.0, 0.01, 16),
+]
 
 # ---------- SX127x registers ----------
 REG_FIFO, REG_OPMODE = 0x00, 0x01
@@ -158,6 +176,91 @@ def save_state():
         os.makedirs(os.path.dirname(STATE_FILE), exist_ok=True)
         with open(STATE_FILE, "w") as f:
             json.dump({"devaddrs": sorted(devaddrs), "learning": learning}, f)
+    except OSError:
+        pass
+
+
+# ---------- duty cycle: rolling 1-hour airtime budget per sub-band ----------
+def airtime_s(sf, size, bw=125000, preamble=8, crc=False, cr=1):
+    """LoRa time on air (Semtech AN1200.13), explicit header. Downlinks have no payload CRC."""
+    t_sym = (2 ** sf) / bw
+    de = 1 if sf >= 11 else 0                                # LowDataRateOptimize
+    n = 8 * size - 4 * sf + 28 + (16 if crc else 0)
+    n_payload = 8 + max(-(-n // (4 * (sf - 2 * de))) * (cr + 4), 0)
+    return (preamble + 4.25 + n_payload) * t_sym
+
+
+def subband(freq):
+    for i, (lo, hi, _, _) in enumerate(SUBBANDS):
+        if lo <= freq <= hi:
+            return i
+    return None
+
+
+def band_name(band):
+    return f"{SUBBANDS[band][0]}-{SUBBANDS[band][1]} MHz"
+
+
+def datr_sf(datr):
+    return int(datr.split("SF")[1].split("BW")[0])
+
+
+try:                                                         # survive restarts: the window is 1 h
+    with open(AIRTIME_FILE) as f:
+        tx_history = [tuple(e) for e in json.load(f)]        # (unix time, sub-band, seconds)
+except (OSError, ValueError, TypeError):
+    tx_history = []
+
+
+def airtime_used(band, include_pending=True):
+    """Seconds sent in `band` during the last hour (+ downlinks already scheduled)."""
+    global tx_history
+    cutoff = time.time() - 3600
+    tx_history = [e for e in tx_history if e[0] > cutoff]
+    used = sum(sec for _, b, sec in tx_history if b == band)
+    if include_pending:
+        for _, txpk in pending:
+            if subband(float(txpk["freq"])) == band:
+                used += airtime_s(datr_sf(txpk["datr"]), len(base64.b64decode(txpk["data"])))
+    return used
+
+
+def airtime_budget(band):
+    return SUBBANDS[band][2] * 3600 * DUTY_CYCLE_USE
+
+
+def record_tx(band, seconds):
+    tx_history.append((time.time(), band, seconds))
+    try:
+        with open(AIRTIME_FILE, "w") as f:
+            json.dump(tx_history, f)
+    except OSError:
+        pass
+
+
+refused_total = capped_total = 0
+last_power = None                 # (asked dBm, used dBm) of the last downlink
+
+
+def write_status():
+    """Airtime and power status for the dashboard (web/status.json)."""
+    bands = sorted(({b for _, b, _ in tx_history} | {subband(f) for f in FREQS}) - {None})
+    st = {
+        "time": local().strftime("%Y-%m-%d %H:%M:%S SAST"),
+        "tx_power_max": TX_POWER_MAX, "duty_cycle_use": DUTY_CYCLE_USE,
+        "refused_total": refused_total, "capped_total": capped_total,
+        "last_power": {"asked": last_power[0], "used": last_power[1]} if last_power else None,
+        "bands": [{"name": band_name(b), "duty_cycle": SUBBANDS[b][2],
+                   "used_s": round(airtime_used(b, False), 3),
+                   "budget_s": round(airtime_budget(b), 1),
+                   "legal_s": round(SUBBANDS[b][2] * 3600, 1),
+                   "max_eirp_dbm": SUBBANDS[b][3]} for b in bands],
+    }
+    try:
+        tmp = os.path.join(WEB_DIR, "status.json.tmp")
+        with open(tmp, "w") as f:
+            json.dump(st, f, separators=(",", ":"))
+        os.replace(tmp, os.path.join(WEB_DIR, "status.json"))
     except OSError:
         pass
 
@@ -376,7 +479,7 @@ last_stat = last_pull = 0.0
 
 
 def handle_downlinks():
-    global dl_in
+    global dl_in, refused_total
     while True:
         try:
             data = sock.recv(4096)
@@ -390,6 +493,26 @@ def handle_downlinks():
         except (ValueError, KeyError):
             continue
         dl_in += 1
+        freq, sf = float(txpk["freq"]), datr_sf(txpk["datr"])
+        band = subband(freq)
+        if band is None:                                     # not a legal sub-band
+            send(TX_ACK, token, {"txpk_ack": {"error": "TX_FREQ"}})
+            refused_total += 1
+            log(f"downlink REFUSED: {freq} MHz is outside the allowed 863-870 MHz sub-bands")
+            log_packet(dir="down", status="refused - frequency not allowed", freq=freq, sf=sf)
+            write_status()
+            continue
+        need = airtime_s(sf, len(base64.b64decode(txpk["data"])))
+        used, budget = airtime_used(band), airtime_budget(band)
+        if used + need > budget:                             # would break the duty-cycle limit
+            send(TX_ACK, token, {"txpk_ack": {"error": "DUTY_CYCLE_OVERFLOW"}})
+            refused_total += 1
+            log(f"downlink REFUSED (duty cycle): {used:.2f} s + {need:.3f} s > "
+                f"{budget:.1f} s per hour in {band_name(band)}")
+            log_packet(dir="down", status="refused - duty-cycle limit reached", freq=freq, sf=sf,
+                       airtime_ms=round(need * 1000, 1), used_s=round(used, 2), budget_s=round(budget, 1))
+            write_status()
+            continue
         if txpk.get("imme"):
             target = time.monotonic()
         else:
@@ -404,14 +527,21 @@ def handle_downlinks():
         pending.sort(key=lambda p: p[0])
         send(TX_ACK, token, {"txpk_ack": {"error": "NONE"}})
         log(f"downlink scheduled in {target - time.monotonic():.3f}s "
-            f"@ {txpk['freq']} MHz {txpk['datr']}")
+            f"@ {txpk['freq']} MHz {txpk['datr']}, asks {txpk.get('powe', '?')} dBm")
 
 
 def transmit(target, txpk):
-    global tx_ok, learning
-    sf = int(txpk["datr"].split("SF")[1].split("BW")[0])
+    global tx_ok, learning, capped_total, last_power
+    sf = datr_sf(txpk["datr"])
     data = base64.b64decode(txpk["data"])
-    tx_prepare(float(txpk["freq"]), sf, int(txpk.get("powe", 14)), txpk.get("ipol", True), data)
+    freq = float(txpk["freq"])
+    band = subband(freq)
+    asked = int(txpk.get("powe", 14))
+    power = max(5, min(asked, TX_POWER_MAX, SUBBANDS[band][3]))  # RFM9x PA_BOOST: 5..20 dBm
+    if power < asked:
+        capped_total += 1
+    last_power = (asked, power)
+    tx_prepare(freq, sf, power, txpk.get("ipol", True), data)
     if (t := target - time.monotonic() - 0.002) > 0:         # sleep, then spin the last 2 ms
         time.sleep(t)
     while time.monotonic() < target:
@@ -420,15 +550,22 @@ def transmit(target, txpk):
     fw(REG_OPMODE, MODE_LORA_TX)
     wait_irq(IRQ_TX_DONE, 3)
     tx_ok += 1
-    log(f"TX {len(data)} bytes @ {txpk['freq']} MHz {txpk['datr']} "
-        f"(started {late_ms:.2f} ms after target)")
+    air = airtime_s(sf, len(data))
+    record_tx(band, air)
+    used, budget = airtime_used(band, False), airtime_budget(band)
+    log(f"TX {len(data)} bytes @ {txpk['freq']} MHz {txpk['datr']} {power} dBm"
+        f"{f' (asked {asked}, capped)' if power < asked else ''} "
+        f"(started {late_ms:.2f} ms after target, airtime {air * 1000:.0f} ms, "
+        f"{used:.2f}/{budget:.1f} s this hour)")
     rx_mode()
     d = describe(data)
     if d["type"] == "JoinAccept":                            # next new DevAddr is our device's
         learning = True
         save_state()
     log_packet(dir="down", status=f"sent ({late_ms:.2f} ms after target)",
-               freq=float(txpk["freq"]), sf=sf, size=len(data), raw=data.hex(), **d)
+               freq=freq, sf=sf, size=len(data), raw=data.hex(), power=power, asked_power=asked,
+               airtime_ms=round(air * 1000, 1), used_s=round(used, 2), budget_s=round(budget, 1), **d)
+    write_status()
 
 
 # ---------- start ----------
@@ -442,10 +579,12 @@ if irq:                                                      # self-test: does D
     fw(REG_OPMODE, MODE_LORA_STDBY)
     arm(DIO0_CADDONE)
 print(f"Gateway {GW_EUI.hex().upper()} -> {SERVER}:{PORT} | scanning {FREQS} MHz x SF{SFS} BW125 "
-      f"| downlinks ON | {'DIO0 interrupt' if irq else 'SPI polling'} | devices "
+      f"| downlinks ON, max {TX_POWER_MAX} dBm, {DUTY_CYCLE_USE:.0%} of the legal duty cycle "
+      f"| {'DIO0 interrupt' if irq else 'SPI polling'} | devices "
       f"{','.join(sorted(DEVEUIS)) or 'ALL'} (DevAddr {','.join(sorted(devaddrs)) or '-'}{', learning' if learning else ''})",
       flush=True)
 scan_start, scan_reported = time.monotonic(), False
+write_status()
 
 while True:
     now = time.monotonic()
@@ -459,7 +598,12 @@ while True:
             log(f"scan cycle ~{(now - scan_start) * 1000 / scan_cycles:.1f} ms for {len(HOPS)} channels")
             scan_reported = True
         log(f"stat: cad_hits {cad_hits} rx_timeouts {rx_timeouts} crc_errs {crc_errs} "
-            f"rx_ok {rx_ok} ignored {ignored}")
+            f"rx_ok {rx_ok} ignored {ignored} | downlink airtime "
+            + ", ".join(f"{band_name(b['i'])}: {b['u']:.2f}/{airtime_budget(b['i']):.1f} s/h"
+                        for b in [{"i": i, "u": airtime_used(i, False)}
+                                  for i in sorted(({e[1] for e in tx_history} | {subband(FREQS[0])}) - {None})])
+            + f" | power cap {TX_POWER_MAX} dBm")
+        write_status()
     if now - last_pull > 5:                                  # keep downlink path open
         send(PULL_DATA)
         last_pull = now
@@ -505,5 +649,5 @@ while True:
         "rssi": rssi, "lsnr": snr, "size": len(pkt),
         "data": base64.b64encode(pkt).decode()}]})
     log(f"fwd {len(pkt)} bytes @ {h['freq']} MHz SF{h['sf']}  RSSI {rssi}  SNR {snr}")
-    log_packet(dir="up", status="forwarded to TTN", freq=h["freq"], sf=h["sf"], rssi=rssi,
+    log_packet(dir="up", status="forwarded to ChirpStack", freq=h["freq"], sf=h["sf"], rssi=rssi,
                snr=snr, size=len(pkt), raw=pkt.hex(), **d)

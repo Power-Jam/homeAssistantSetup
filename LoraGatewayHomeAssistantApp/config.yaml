@@ -1,7 +1,7 @@
 name: LoRa Gateway
-version: "1.1.2"
+version: "1.2.0"
 slug: lora_gateway
-description: Single-channel LoRaWAN gateway (Adafruit RFM9x on SPI) forwarding to The Things Network
+description: Single-channel LoRaWAN gateway (Adafruit RFM9x on SPI) forwarding to ChirpStack, within the legal power and duty-cycle limits
 arch:
   - aarch64
 startup: services
@@ -23,16 +23,18 @@ ports:
 ports_description:
   8080/tcp: Packet viewer (web page)
 options:
-  gateway_eui: "0000000000000000"   # vul je eigen Gateway EUI in (tabblad Configuratie)
+  gateway_eui: "0000000000000000"   # fill in your own Gateway EUI (Configuration tab)
   ttn_server: "eu1.cloud.thethings.network"
   freqs: "868.3"
   sfs: "7"
   tx_offset_us: -3000
-  deveuis: ""   # DevEUI(s) van je eigen apparaten, komma-gescheiden; leeg = alles doorsturen
+  tx_power_max: 10   # highest transmit power in dBm (legal limit ~16 dBm EIRP incl. antenna gain)
+  deveuis: ""   # DevEUI(s) of your own devices, comma-separated; empty = forward everything
 schema:
   gateway_eui: match(^[0-9A-Fa-f]{16}$)
   ttn_server: str
   freqs: str
   sfs: str
   tx_offset_us: int
+  tx_power_max: int(5,16)
   deveuis: str?
