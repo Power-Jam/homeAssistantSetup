@@ -48,6 +48,10 @@
   .bars i { width: 7px; border-radius: 2px; background: var(--line); }
   .bars i.lit { background: var(--up); }
 
+  .meter { height: 6px; border-radius: 3px; background: var(--line); margin-top: 8px; overflow: hidden; }
+  .meter i { display: block; height: 100%; width: 0; background: var(--up); }
+  .warn p { margin: 0; }
+  .warn p + p { margin-top: 8px; }
   .warn { display: none; margin-top: 12px; border-color: #6b4a1a; background: #2a2010; color: #ffd79a; }
   .warn.show { display: block; }
 
@@ -56,6 +60,14 @@
   h2 { margin: 0 0 10px; font-size: 15px; color: var(--muted); font-weight: 600; }
   .chart svg { width: 100%; height: auto; display: block; }
   .legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 6px; flex-wrap: wrap; }
+  .chead { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+  .chead h2 { margin: 0; }
+  .conn { font-size: 13px; font-weight: 600; padding: 4px 10px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); }
+  .conn.ok { color: var(--up); border-color: #3ee0b066; background: #3ee0b014; }
+  .conn.join { color: var(--join); border-color: #b48cff66; background: #b48cff14; }
+  .chart .legend svg.dia { display: inline-block; width: 11px; height: 11px; margin-right: 5px; vertical-align: -1px; }
+  .legend .sw { display: inline-block; width: 14px; height: 10px; border: 1px solid; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+  .legend .ln { display: inline-block; width: 0; height: 11px; border-left: 2px solid; margin: 0 6px 0 3px; vertical-align: -1px; }
   .legend b { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; }
 
   .feed { scrollbar-color: #243052 transparent; list-style: none; margin: 0; padding: 0; max-height: 360px; overflow: auto; }
@@ -80,7 +92,7 @@
 <body>
 <div class="wrap">
   <header>
-    <h1>📡 LoRa Mission Control<small>SCB-5000 → Raspberry Pi gateway → The Things Network · live</small></h1>
+    <h1>📡 LoRa Mission Control<small>SCB-5000 → Raspberry Pi gateway → ChirpStack · live</small></h1>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
       <span class="pill"><span id="liveDot" class="dot"></span><span id="liveTxt">connecting…</span></span>
       <span class="pill"><a href="packets.html">raw packet table →</a></span>
@@ -89,7 +101,7 @@
 
   <!-- the route a packet takes -->
   <div class="card scene">
-    <svg viewBox="0 0 900 270" role="img" aria-label="Device, gateway and TTN with animated packets">
+    <svg viewBox="0 0 900 270" role="img" aria-label="Device, gateway and ChirpStack with animated packets">
       <defs>
         <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
           <feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
@@ -128,16 +140,16 @@
         <text y="68" class="sublbl">Raspberry Pi 5 + RFM9x</text>
       </g>
 
-      <!-- TTN cloud -->
+      <!-- ChirpStack cloud -->
       <g id="cloud" transform="translate(790 130)">
         <g fill="url(#cloudG)" stroke="#5cb8ff" stroke-width="1.5">
           <circle cx="-30" cy="4" r="26"/><circle cx="4" cy="-12" r="34"/><circle cx="40" cy="6" r="24"/>
           <rect x="-56" y="4" width="120" height="28" rx="14"/>
         </g>
         <rect x="-54" y="0" width="116" height="30" rx="13" fill="#1d2a58"/>
-        <text y="21" class="lbl" style="font-size:15px">TTN</text>
-        <text y="70" class="lbl">The Things Network</text>
-        <text y="86" class="sublbl">eu1 · decrypts the data</text>
+        <text y="21" class="lbl" style="font-size:15px">ChirpStack</text>
+        <text y="70" class="lbl">ChirpStack server</text>
+        <text y="86" class="sublbl">network server · decrypts the data</text>
       </g>
 
       <g id="fx"></g>
@@ -152,13 +164,22 @@
     <div class="card tile"><div class="k">Signal</div><div class="v"><span class="bars" id="bars"><i style="height:7px"></i><i style="height:12px"></i><i style="height:18px"></i><i style="height:25px"></i></span><span id="rssi">—</span></div><div class="s" id="sigS">RSSI / SNR of the last uplink</div></div>
     <div class="card tile"><div class="k">Packets ↑ up / ↓ down</div><div class="v"><span style="color:var(--up)" id="nUp">0</span> / <span style="color:var(--down)" id="nDown">0</span></div><div class="s" id="nS">in the last 200 events</div></div>
     <div class="card tile"><div class="k">Downlink aim</div><div class="v" id="aim">—</div><div class="s" id="aimS">how close to the exact moment the gateway transmits</div></div>
+    <div class="card tile"><div class="k">Legal limits · gateway replies</div><div class="v" id="legal">—</div><div class="meter"><i id="legalBar"></i></div><div class="s" id="legalS">airtime used this hour (legal limit 1% = 36 s) and transmit power</div></div>
   </div>
 
   <div class="grid2">
     <div class="card chart">
-      <h2>Signal strength of each uplink (RSSI, dBm)</h2>
-      <svg id="chart" viewBox="0 0 560 240"></svg>
-      <div class="legend"><span><b style="background:var(--up)"></b>data</span><span><b style="background:var(--join)"></b>join request</span><span><b style="background:var(--bad)"></b>broken packet</span></div>
+      <div class="chead"><h2>Signal strength of each uplink (RSSI, dBm)</h2><span class="conn" id="conn">—</span></div>
+      <svg id="chart" viewBox="0 0 560 250"></svg>
+      <div class="legend">
+        <span><b style="background:var(--up)"></b>data</span>
+        <span><svg class="dia" viewBox="-6 -6 12 12"><path d="M0 -5 L5 0 L0 5 L-5 0 Z" fill="none" stroke="#b48cff" stroke-width="2"/></svg>join request</span>
+        <span><b style="background:var(--bad)"></b>broken packet</span>
+        <span><i class="sw" style="background:#3ee0b022;border-color:#3ee0b066"></i>connected</span>
+        <span><i class="sw" style="background:#b48cff22;border-color:#b48cff66"></i>not connected (joining)</span>
+        <span><i class="ln" style="border-color:#3ee0b0"></i>joined ✓</span>
+        <span><i class="ln" style="border-color:#ff5d6c"></i>welcome lost ✗</span>
+      </div>
     </div>
     <div class="card">
       <h2>What happened</h2>
@@ -169,7 +190,7 @@
 
 <script>
 // ---------- names shown for devices (edit here) ----------
-const NAMES = {};  // optioneel: { "<DevEUI>": "naam van je apparaat" }
+const NAMES = {};  // optional: { "<DevEUI>": "name of your device" }
 const DEFAULT_NAME = "SCB-5000";   // data uplinks are already filtered to our device by the gateway
 
 const $ = id => document.getElementById(id);
@@ -215,12 +236,17 @@ function story(p) {
     if (t.includes("DataUp")) return ["📦", `<b>${n}</b> reports in` + (p.fcnt !== undefined ? ` · message #${esc(p.fcnt)}` : "") + (p.fport !== undefined ? ` on port ${esc(p.fport)}` : "")];
     return ["📶", `Heard a ${esc(t || "packet")}`];
   }
-  if (p.status.startsWith("TOO LATE")) return ["🐢", "TTN's reply came in too late to send in time. Dropped."];
-  if (p.status.startsWith("missed")) return ["🙈", "A reply from TTN was missed and not sent."];
+  if (p.status.startsWith("refused - duty")) return ["🛑", `Gateway <b>refused</b> a reply: sending it would go over the legal 1% airtime limit` +
+    (p.used_s !== undefined ? ` (${esc(p.used_s)} s of ${esc(p.budget_s)} s used this hour)` : "") + `. ChirpStack was told why.`];
+  if (p.status.startsWith("refused")) return ["🛑", `Gateway <b>refused</b> a reply on ${esc(p.freq)} MHz: that frequency is not allowed.`];
+  if (p.status.startsWith("TOO LATE")) return ["🐢", "ChirpStack's reply came in too late to send in time. Dropped."];
+  if (p.status.startsWith("missed")) return ["🙈", "A reply from ChirpStack was missed and not sent."];
   const late = lateMs(p);
-  const aim = late === null ? "" : (late < 1 ? " 🎯 right on time" : ` · ${late.toFixed(1)} ms late`);
-  if (t === "JoinAccept") return ["🎉", `TTN says <b>“welcome!”</b> Join accept beamed to ${esc(DEFAULT_NAME)}${aim}`];
-  if (t.includes("DataDown")) return ["📬", `TTN sends a message back to ${esc(DEFAULT_NAME)}${aim}`];
+  const aim = (late === null ? "" : (late < 1 ? " 🎯 right on time" : ` · ${late.toFixed(1)} ms late`)) +
+    (p.power === undefined ? "" : ` · ${esc(p.power)} dBm` +
+      (p.asked_power > p.power ? ` <span style="color:var(--down)">(ChirpStack asked ${esc(p.asked_power)}, capped)</span>` : ""));
+  if (t === "JoinAccept") return ["🎉", `ChirpStack says <b>“welcome!”</b> Join accept beamed to ${esc(DEFAULT_NAME)}${aim}`];
+  if (t.includes("DataDown")) return ["📬", `ChirpStack sends a message back to ${esc(DEFAULT_NAME)}${aim}`];
   return ["⬇️", `Sent a ${esc(t || "downlink")}${aim}`];
 }
 
@@ -231,6 +257,8 @@ function meta(p) {
   if (p.rssi !== undefined) bits.push(p.rssi + " dBm");
   if (p.snr !== undefined) bits.push("SNR " + p.snr);
   if (p.size) bits.push(p.size + " bytes");
+  if (p.power !== undefined) bits.push(p.power + " dBm");
+  if (p.airtime_ms !== undefined) bits.push(p.airtime_ms + " ms on air");
   return bits.join(" · ");
 }
 
@@ -323,7 +351,7 @@ function renderTiles() {
   const downs = packets.filter(p => p.dir === "down");
   $("nUp").textContent = ups.length; $("nDown").textContent = downs.length;
   const okUp = ups.filter(p => !bad(p)).length;
-  $("nS").textContent = `${okUp} forwarded to TTN · ${ups.length - okUp} broken`;
+  $("nS").textContent = `${okUp} forwarded to ChirpStack · ${ups.length - okUp} broken`;
 
   const last = ups.find(p => !bad(p) && p.rssi !== undefined);
   if (last) {
@@ -346,12 +374,46 @@ function renderTiles() {
   // device keeps re-joining? (several join requests and no data since)
   const firstData = ups.findIndex(p => (p.type || "").includes("DataUp") && !bad(p));
   const joins = ups.slice(0, firstData === -1 ? ups.length : firstData).filter(p => p.type === "JoinRequest");
-  const w = $("warn");
-  if (joins.length >= 3) {
-    w.innerHTML = `🔁 <b>${esc(DEFAULT_NAME)} has asked to join ${joins.length} times in a row</b> without sending data afterwards.
-      The gateway is sending the “welcome” replies, but the device doesn't seem to get them, or its join keys don't match the TTN application.`;
-    w.classList.add("show");
-  } else w.classList.remove("show");
+  const w = $("warn"), msgs = [];
+  if (joins.length >= 3 && connection().state === "join")
+    msgs.push(`🔁 <b>${esc(DEFAULT_NAME)} has asked to join ${joins.length} times in a row</b> without sending data afterwards.
+      The gateway is sending the “welcome” replies, but the device doesn't seem to get them, or its join keys don't match the ChirpStack device profile.`);
+  // legal limits: refused replies in the last hour, and replies ChirpStack wanted louder than allowed
+  const hourAgo = Date.now() - 3600e3;
+  const refused = downs.filter(p => p.status.startsWith("refused") && when(p) > hourAgo);
+  if (refused.length)
+    msgs.push(`🛑 <b>The gateway refused ${refused.length} repl${refused.length === 1 ? "y" : "ies"} in the last hour</b> to stay within the legal limits
+      (last one at ${esc(refused[0].time.slice(11, 19))}: ${esc(refused[0].status.replace("refused - ", ""))}). ChirpStack is sending more than the 1% airtime allows.`);
+  const capped = downs.find(p => p.power !== undefined && p.asked_power > p.power);
+  if (capped && when(capped) > hourAgo)
+    msgs.push(`⚡ <b>ChirpStack asked for ${esc(capped.asked_power)} dBm; the gateway sent at ${esc(capped.power)} dBm</b> (its legal cap).
+      To stop this, set <code>downlink_tx_power=${esc(capped.power)}</code> in ChirpStack's region_eu868.toml.`);
+  w.innerHTML = msgs.map(m => `<p>${m}</p>`).join("");
+  w.classList.toggle("show", msgs.length > 0);
+}
+
+// ---------- legal limits tile (web/status.json, written by the gateway) ----------
+function renderLegal(st) {
+  const b = (st.bands || []).find(x => x.name.startsWith("868.0")) || (st.bands || [])[0];
+  if (!b) return;
+  const pct = 100 * b.used_s / b.legal_s;
+  const refusedNow = packets.some(p => p.dir === "down" && p.status.startsWith("refused") && when(p) > Date.now() - 3600e3);
+  const col = refusedNow || pct >= 85 ? "var(--bad)" : pct >= 50 ? "var(--down)" : "var(--up)";
+  $("legal").innerHTML = `<span style="color:${col}">${b.used_s.toFixed(1)} s</span> <span style="font-size:16px;color:var(--muted)">/ ${b.legal_s} s</span>`;
+  $("legalBar").style.width = Math.min(100, pct).toFixed(1) + "%";
+  $("legalBar").style.background = col;
+  const pw = st.last_power;
+  $("legalS").innerHTML = `${pct < 0.1 && b.used_s > 0 ? "&lt;0.1" : pct.toFixed(1)}% of the legal 1% this hour on ${esc(b.name)} · gateway stops at ${b.budget_s} s` +
+    ` · power ${pw ? esc(pw.used) + " dBm" : "—"} (cap ${esc(st.tx_power_max)} dBm)` +
+    (refusedNow ? ` · <b style="color:var(--bad)">replies refused this hour</b>` : "");
+}
+
+async function loadStatus() {
+  if (document.hidden) return;
+  try {
+    const r = await fetch("status.json", {cache: "no-cache"});
+    if (r.ok) renderLegal(await r.json());
+  } catch (e) { /* older gateway without status.json */ }
 }
 
 function tick() {               // keeps "x s ago" current
@@ -363,28 +425,118 @@ function tick() {               // keeps "x s ago" current
     (d > 15 * 60e3 ? " · 😴 quiet for a while" : "");
 }
 
+// ---------- connection state ----------
+// Walks the events oldest -> newest. A data uplink means the device is connected;
+// a join request means it lost its session and is asking to join again.
+function connection() {
+  const ev = packets.slice().reverse();
+  let state = "none", since = null, msgs = 0;
+  for (const p of ev) {
+    if (bad(p)) continue;
+    const t = p.type || "";
+    if (p.dir === "up" && t === "JoinRequest") { state = "join"; since = p; msgs = 0; }
+    else if (p.dir === "down" && t === "JoinAccept") { if (state === "join") { state = "joined"; since = p; } }
+    else if (p.dir === "up" && t.includes("DataUp")) {
+      if (state !== "ok") { state = "ok"; since = p; msgs = 0; }
+      msgs++;
+    }
+  }
+  return {state, since, msgs};
+}
+
+function renderConn() {
+  const {state, since, msgs} = connection(), el = $("conn");
+  const at = since ? since.time.slice(11, 16) : "";
+  const txt = {
+    none: ["", "no traffic yet"],
+    ok:   ["ok", `🟢 Connected since ${at} · ${msgs} message${msgs === 1 ? "" : "s"}`],
+    joined: ["ok", `🟢 Joined at ${at} · no messages yet`],
+    join: ["join", `🟣 Not connected · asking to join since ${at}`],
+  }[state];
+  el.className = "conn " + txt[0]; el.textContent = txt[1];
+}
+
 function renderChart() {
-  const pts = packets.filter(p => p.dir === "up" && p.rssi !== undefined).slice(0, 40).reverse();
-  const W = 560, H = 240, L = 44, R = 78, T = 10, B = 26, lo = -125, hi = -50;
+  const ev = packets.slice().reverse();                       // oldest first
+  let ups = ev.filter(p => p.dir === "up" && p.rssi !== undefined);
+  ups = ups.slice(-40);
+  const first = ups.length ? ev.indexOf(ups[0]) : 0;
+  const W = 560, H = 250, L = 44, R = 78, T = 26, B = 26, lo = -125, hi = -50;
   const y = v => T + (hi - Math.max(lo, Math.min(hi, v))) / (hi - lo) * (H - T - B);
-  const x = i => L + (pts.length < 2 ? (W - L - R) / 2 : i * (W - L - R) / (pts.length - 1));
+  // just joined (welcome sent, nothing heard since)? leave room on the right for a "joined" zone
+  const lastUp = ups.length ? ev.indexOf(ups[ups.length - 1]) : -1;
+  const tailJoin = ups.length > 0 && ev.slice(lastUp + 1).some(p => p.dir === "down" && p.type === "JoinAccept" && !bad(p));
+  const PR = W - R - (tailJoin ? 56 : 0);                     // right edge of the points
+  const step = ups.length < 2 ? 0 : (PR - L) / (ups.length - 1);
+  const x = i => L + (ups.length < 2 ? (PR - L) / 2 : i * step);
   let s = "";
+
+  if (ups.length) {
+    // connected / joining state for each point (a broken packet keeps the previous state)
+    let cur = null;
+    const conn = ups.map(p => {
+      if (!bad(p)) cur = (p.type || "").includes("DataUp");
+      return cur;
+    });
+    // shaded bands for runs of the same state
+    const half = ups.length < 2 ? 30 : step / 2;
+    for (let i = 0; i < ups.length;) {
+      let j = i; while (j + 1 < ups.length && conn[j + 1] === conn[i]) j++;
+      if (conn[i] !== null) {
+        const x0 = Math.max(L - 8, x(i) - half), x1 = Math.min(W - R + 4, x(j) + half);
+        const col = conn[i] ? "#3ee0b0" : "#b48cff";
+        s += `<rect x="${x0}" y="${T}" width="${x1 - x0}" height="${H - T - B}" fill="${col}" opacity=".09"/>`;
+        s += `<rect x="${x0}" y="${T - 4}" width="${x1 - x0}" height="3" rx="1.5" fill="${col}" opacity=".7"/>`;
+        if (x1 - x0 > 70) s += `<text x="${(x0 + x1) / 2}" y="${T - 9}" fill="${col}" font-size="11" text-anchor="middle">${conn[i] ? "connected" : "not connected · joining"}</text>`;
+      }
+      i = j + 1;
+    }
+  }
+
   for (const [v, word] of [[-60, ""], [-90, "excellent"], [-105, "good"], [-115, "fair"], [-122, "weak"]]) {
     s += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#243052" stroke-dasharray="3 5"/>`;
     s += `<text x="${L - 6}" y="${y(v) + 4}" fill="#8b96b8" font-size="11" text-anchor="end">${v}</text>`;
     if (word) s += `<text x="${W - R + 8}" y="${y(v) + 4}" fill="#6f7aa3" font-size="11">${word} ↑</text>`;
   }
-  if (!pts.length) s += `<text x="${W / 2}" y="${H / 2}" fill="#8b96b8" text-anchor="middle">no uplinks yet</text>`;
+
+  if (!ups.length) s += `<text x="${W / 2}" y="${H / 2}" fill="#8b96b8" text-anchor="middle">no uplinks yet</text>`;
   else {
-    s += `<polyline fill="none" stroke="#3ee0b066" stroke-width="2" points="${pts.map((p, i) => x(i) + "," + y(p.rssi)).join(" ")}"/>`;
-    pts.forEach((p, i) => {
-      const col = bad(p) ? "#ff5d6c" : (p.type === "JoinRequest" ? "#b48cff" : "#3ee0b0");
-      s += `<circle cx="${x(i)}" cy="${y(p.rssi)}" r="4.5" fill="${col}"><title>${esc(p.time.slice(11, 19))} · ${esc(p.type || p.status)} · ${p.rssi} dBm · SNR ${p.snr}</title></circle>`;
+    // join accepts: did the device pick up the welcome (data follows) or not (it asks again)?
+    ev.forEach((p, k) => {
+      if (p.dir !== "down" || p.type !== "JoinAccept" || bad(p) || k < first) return;
+      let before = -1;
+      for (let i = 0; i < ups.length && ev.indexOf(ups[i]) < k; i++) before = i;
+      if (before < 0) return;
+      const next = ev.slice(k + 1).find(q => q.dir === "up" && !bad(q));
+      const ok = next && (next.type || "").includes("DataUp");
+      const pending = !next;
+      const col = ok || pending ? "#3ee0b0" : "#ff5d6c";
+      const lx = before === ups.length - 1 ? (tailJoin ? PR + 14 : Math.min(W - R, x(before) + Math.max(10, step / 2))) : x(before) + step / 2;
+      const word = ok || pending ? "joined ✓" : "lost ✗";
+      if (pending && tailJoin) {
+        s += `<text x="${(lx + W - R + 4) / 2}" y="${T - 9}" fill="#3ee0b0" font-size="11" text-anchor="middle">joined</text>`;
+        s += `<rect x="${lx}" y="${T}" width="${Math.max(0, W - R + 4 - lx)}" height="${H - T - B}" fill="#3ee0b0" opacity=".09"/>`;
+        s += `<rect x="${lx}" y="${T - 4}" width="${Math.max(0, W - R + 4 - lx)}" height="3" rx="1.5" fill="#3ee0b0" opacity=".7"/>`;
+      }
+      s += `<line x1="${lx}" x2="${lx}" y1="${T}" y2="${H - B}" stroke="${col}" stroke-width="2" stroke-dasharray="${ok || pending ? "" : "4 3"}"><title>${esc(p.time.slice(11, 19))} join accept · ${ok ? "device joined and sent data" : pending ? "device joined (it has not asked to join again)" : "device did not pick it up and asked to join again"}</title></line>`;
+      const tail = pending && tailJoin;
+      s += `<text x="${tail ? lx + 4 : lx}" y="${H - B - 6}" fill="${col}" font-size="11" font-weight="600" text-anchor="${tail ? "start" : lx > W - R - 35 ? "end" : "middle"}" paint-order="stroke" stroke="#131a2e" stroke-width="4">${word}</text>`;
     });
-    s += `<text x="${L}" y="${H - 6}" fill="#8b96b8" font-size="11">${esc(pts[0].time.slice(11, 16))}</text>`;
-    s += `<text x="${W - R}" y="${H - 6}" fill="#8b96b8" font-size="11" text-anchor="end">${esc(pts[pts.length - 1].time.slice(11, 16))}</text>`;
+
+    s += `<polyline fill="none" stroke="#3ee0b066" stroke-width="2" points="${ups.map((p, i) => x(i) + "," + y(p.rssi)).join(" ")}"/>`;
+    ups.forEach((p, i) => {
+      const tip = `<title>${esc(p.time.slice(11, 19))} · ${esc(p.type || p.status)} · ${p.rssi} dBm · SNR ${p.snr}</title>`;
+      const cx = x(i), cy = y(p.rssi);
+      if (bad(p)) s += `<circle cx="${cx}" cy="${cy}" r="4.5" fill="#ff5d6c">${tip}</circle>`;
+      else if (p.type === "JoinRequest")
+        s += `<path d="M${cx} ${cy - 6} L${cx + 6} ${cy} L${cx} ${cy + 6} L${cx - 6} ${cy} Z" fill="#131a2e" stroke="#b48cff" stroke-width="2.2">${tip}</path>`;
+      else s += `<circle cx="${cx}" cy="${cy}" r="5" fill="#3ee0b0">${tip}</circle>`;
+    });
+    s += `<text x="${L}" y="${H - 6}" fill="#8b96b8" font-size="11">${esc(ups[0].time.slice(11, 16))}</text>`;
+    s += `<text x="${W - R}" y="${H - 6}" fill="#8b96b8" font-size="11" text-anchor="end">${esc(ups[ups.length - 1].time.slice(11, 16))}</text>`;
   }
   $("chart").innerHTML = s;
+  renderConn();
 }
 
 function renderFeed(fresh) {
@@ -426,8 +578,9 @@ async function load() {
   renderTiles(); renderChart(); renderFeed(first ? new Set() : fresh); tick();
   first = false;
 }
-load();
+load(); loadStatus();
 setInterval(load, 2000);
+setInterval(loadStatus, 5000);
 setInterval(tick, 1000);
 document.addEventListener("visibilitychange", load);
 </script>

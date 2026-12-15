@@ -1,0 +1,5 @@
+# Home Assistant reads this file when you add this GitHub repository as an app repository
+# (App store → ⋮ → Repositories). The app itself is in LoraGatewayHomeAssistantApp/.
+name: Power-Jam Home Assistant setup
+url: https://github.com/Power-Jam/homeAssistantSetup
+maintainer: Power-Jam
