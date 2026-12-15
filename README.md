@@ -1,11 +1,11 @@
-# Home Assistant setup
+# Home Assistant Setup
 
-- [LoRa-gatewaysoftware en installatiehandleiding](LoraGatewaySoftware/README.md)
-- [LoRa-gateway als Home Assistant-app (single-channel, RFM9x op Pi 5)](LoraGatewayHomeAssistantApp/README.md)
+- [LoRa gateway software and installation guide](LoraGatewaySoftware/README.md)
+- [LoRa gateway as a Home Assistant app (single-channel, RFM9x on Pi 5)](LoraGatewayHomeAssistantApp/README.md)
 
-## Lokale configuratie
+## Local Configuration
 
-Maak voor de LoRa-gateway een lokale kopie van het veilige voorbeeldbestand:
+Create a local copy of the safe example configuration file for the LoRa gateway:
 
 ```powershell
 if (-not (Test-Path LoraGatewaySoftware/.env)) {
@@ -13,31 +13,35 @@ if (-not (Test-Path LoraGatewaySoftware/.env)) {
 }
 ```
 
-Dit bewaart een bestaande `.env`. Vul serveradressen, gateway-ID's en andere eigen
-instellingen uitsluitend in de lokale `.env` in. De bestaande `.env` blijft
-lokaal bewaard en wordt niet door Git meegenomen.
+This preserves any existing `.env` file. Enter server addresses, gateway IDs,
+and other custom settings exclusively in the local `.env` file. The existing
+`.env` file remains stored locally and is not tracked by Git.
 
-De `.gitignore` sluit ook andere lokale env-bestanden, sleutels, credentials,
-Home Assistant-secrets en runtimegegevens, Docker-cache, builds en archieven uit.
-Alleen `.env.example` en env-voorbeelden die op `.example` eindigen zijn toegestaan;
-zet ook daarin nooit echte geheimen. Voor Home Assistant-configuratie horen
-geheimen in een lokaal `secrets.yaml`, met `!secret`-verwijzingen in de gedeelde YAML.
+The `.gitignore` also excludes other local environment files, keys, credentials,
+Home Assistant secrets, runtime data, Docker cache, builds, and archives.
+Only `.env.example` and environment example files ending in `.example` are
+allowed. Never include actual secrets in these files either.
 
-De oorspronkelijke Git-administratie van de gekopieerde LoRa-map is lokaal
-bewaard in `LoraGatewaySoftware/.git-backup/`. Deze genegeerde back-up bewaart de
-oude geschiedenis; de bronbestanden vallen nu onder de Git-repo in deze hoofdmap.
-De `.dockerignore` houdt deze back-up en lokale configuratie ook buiten de
-Docker-buildcontext.
+For Home Assistant configuration, secrets should be stored in a local
+`secrets.yaml` file, using `!secret` references in the shared YAML files.
 
-## Voor een commit
+The original Git metadata of the copied LoRa directory is preserved locally
+in `LoraGatewaySoftware/.git-backup/`. This ignored backup retains the
+previous Git history, while the source files are now managed by the Git
+repository in this root directory.
 
-Controleer vanuit deze hoofdmap welke bestanden Git zou toevoegen:
+The `.dockerignore` also excludes this backup and local configuration
+files from the Docker build context.
+
+## Before Committing
+
+From the root directory, check which files Git would add:
 
 ```sh
 git add --dry-run .
 git status --short --untracked-files=all
 ```
 
-Gebruik geen `git add -f` voor lokale configuratie. Ignore-regels beschermen geen
-bestanden die al gevolgd worden: controleer bij latere wijzigingen ook de staged
-diff voordat je commit.
+Do not use `git add -f` for local configuration files. Ignore rules do not
+protect files that are already tracked. When making future changes, also
+review the staged diff before committing.
